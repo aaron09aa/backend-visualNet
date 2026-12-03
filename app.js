@@ -1,11 +1,23 @@
 import express from 'express';
 import cors from 'cors';
+import { randomUUID } from 'node:crypto';
 import { SYSTEM_PROMPT } from './prompt.js';
 
-export function createApp({ client, frontendUrl = 'http://localhost:5173', rateLimit = 20, windowMs = 60_000, now = Date.now } = {}) {
+export function createApp({ client, frontendUrl = 'http://localhost:5173', rateLimit = 20, windowMs = 60_000, now = Date.now, logger = () => {} } = {}) {
     const app = express();
     const requests = new Map();
     app.disable('x-powered-by');
+    app.use((req, res, next) => {
+        const requestId = randomUUID();
+        const started = now();
+        res.set({ 'X-Request-ID': requestId, 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        res.once('finish', () => {
+            const route = ['/api/chat', '/api/health'].includes(req.path) ? req.path : 'unknown';
+            // Never log bodies, queries, emails, credentials, IPs or provider exceptions.
+            try { logger({ requestId, route, method: req.method, status: res.statusCode, durationMs: Math.max(0, now() - started) }); } catch { /* logging must not break requests */ }
+        });
+        next();
+    });
     app.use(cors({ origin: frontendUrl, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Content-Type'] }));
     app.use(express.json({ limit: '32kb' }));
     app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -52,6 +64,7 @@ export function createApp({ client, frontendUrl = 'http://localhost:5173', rateL
             res.status(502).json({ success: false, error: 'No se pudo obtener una respuesta. Intenta más tarde.' });
         }
     });
+    app.use((_req, res) => res.status(404).json({ success: false, error: 'Ruta no encontrada' }));
     app.use((error, _req, res, _next) => {
         const status = error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 500;
         res.status(status).json({ success: false, error: status === 413 ? 'Solicitud demasiado grande' : 'Solicitud no procesable' });

@@ -38,3 +38,9 @@ El chat sigue siendo público. CORS y la comprobación de Origin no autentican c
 ## Configuración histórica
 
 El historial contiene commits que retiraron `.env` del seguimiento. Confirmar en el proveedor que cualquier clave previamente versionada fue revocada y sustituida; quitar el archivo del último commit no lo elimina del historial. No se han consultado ni reproducido sus valores.
+
+## Registros seguros y cabeceras
+
+Cada petición genera un X-Request-ID del servidor. Los registros de aplicación contienen solo requestId, ruta reconocida, método, estado y duración. No incluyen cuerpos, query strings, IPs, emails, tokens, cabeceras Authorization ni detalles del proveedor. Las rutas desconocidas se registran como unknown y devuelven JSON 404 sin reflejar la URL. La plataforma de hosting mantiene sus propios metadatos y políticas de retención.
+
+Las respuestas llevan no-store y nosniff. Las pruebas incluyen correlación, sanitización y rechazo controlado de entradas. Estos registros facilitan diagnóstico, pero no sustituyen alertas, revisión de acceso ni protección distribuida del chat.
