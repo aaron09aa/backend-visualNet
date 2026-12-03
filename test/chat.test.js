@@ -81,3 +81,28 @@ test('invalid JSON and oversized bodies return controlled errors', async t => {
     assert.equal((await post({ message: 'a'.repeat(40000) })).status, 413);
     assert.equal(calls.length, 0);
 });
+
+test('logs metadata only and generates correlation ids instead of trusting client values', async t => {
+    const entries = [];
+    const { post, url } = await server(t, { logger: entry => entries.push(entry) });
+    const response = await post({ message: 'private-message@example.invalid' }, { Authorization: 'Bearer private-token', 'X-Request-ID': 'untrusted-request-id' });
+    await response.text();
+    assert.match(response.headers.get('X-Request-ID'), /^[0-9a-f-]{36}$/);
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.equal(response.headers.get('X-Powered-By'), null);
+    assert.equal((await fetch(url + '/private-user@example.invalid?key=private-query')).status, 404);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(Object.keys(entries[0]).sort(), ['durationMs','method','requestId','route','status']);
+    const logged = JSON.stringify(entries);
+    for (const value of ['private-message', 'private-token', 'untrusted-request-id', 'private-user', 'private-query']) assert.equal(logged.includes(value), false);
+    assert.equal(entries.at(-1).route, 'unknown');
+});
+
+test('unknown routes return JSON without echoing untrusted paths or HTML', async t => {
+    const { url } = await server(t);
+    const response = await fetch(url + '/%3Cscript%3Esecret%3C/script%3E');
+    assert.equal(response.status, 404);
+    assert.match(response.headers.get('Content-Type'), /application\/json/);
+    assert.equal((await response.text()).includes('secret'), false);
+});
